@@ -1,4 +1,4 @@
-// src/app/api/auth/reset-password/route.ts
+
 import connectToDatabase from "@/database/connection";
 import bcrypt from "bcrypt";
 import User from "@/database/models/user.schema";

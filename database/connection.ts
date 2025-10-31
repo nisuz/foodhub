@@ -1,3 +1,4 @@
+import adminSeeder from "@/seed/seedAdmin";
 import mongoose from "mongoose";
 
 const mongooseUri = process.env.MONGO_URI
@@ -14,6 +15,7 @@ const connectToDatabase = async ()=>{
     try {
         await mongoose.connect(mongooseUri)
         console.log("✅ Database connected successfully!!")
+        adminSeeder()
     } catch (error) {
         console.log("❌ MongoDB connection:",error)
     }
