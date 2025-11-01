@@ -12,7 +12,7 @@ export async function getAllUsers() {
       "-otpResendCount",
       "-otpAttempts",
       "-isOtpVerified",
-      "-__V",
+      "-__v",
     ]);
     if (!users || users.length === 0) {
       return Response.json(

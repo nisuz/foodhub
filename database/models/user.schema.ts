@@ -1,4 +1,4 @@
-// src/models/User.ts
+
 import mongoose, { Document, Schema, Model } from "mongoose";
 
 export enum Role {
