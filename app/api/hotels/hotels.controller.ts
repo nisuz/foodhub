@@ -1,5 +1,9 @@
 import connectToDatabase from "@/database/connection";
 import Hotel from "@/database/models/hotel.schema";
+import { NextResponse } from "next/server";
+import mongoose from "mongoose";
+import Review from "@/database/models/review.schema";
+import { getUserFromRequest } from "@/middleware/isAuthenticated";
 
 export async function getAllHotels() {
   try {
@@ -93,5 +97,66 @@ export async function getPhotos(id: string) {
       { messsage: "Something went wrong!!" },
       { status: 500 }
     );
+  }
+}
+
+export async function createReviewByHotelId( request: Request, id : string) {
+  try {
+    await connectToDatabase();
+    const hotelId = id
+    if (!hotelId || !mongoose.Types.ObjectId.isValid(hotelId)) {
+      return NextResponse.json({ error: "Invalid hotel id" }, { status: 400 });
+    }
+
+    const user = await getUserFromRequest(request);
+    if (!user || !user._id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = String(user._id);
+
+    const body = await request.json().catch(() => ({}));
+    const rating = typeof body.rating === "number" ? body.rating : Number(body.rating);
+    const comment = typeof body.comment === "string" ? body.comment.trim() : "";
+
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+      return NextResponse.json(
+        { error: "Rating must be 1-5" },
+        { status: 400 }
+      );
+    }
+    if (!comment) {
+      return NextResponse.json({ error: "Comment required" }, { status: 400 });
+    }
+
+    await connectToDatabase();
+    const hotelExists = await Hotel.exists({ _id: hotelId });
+    if (!hotelExists) {
+      return NextResponse.json({ error: "Hotel not found" }, { status: 404 });
+    }
+    const existing = await Review.findOne({
+      user: userId,
+      hotel: hotelId,
+    })
+    if (existing) {
+      return NextResponse.json(
+        { error: "You already reviewed this hotel" },
+        { status: 409 }
+      );
+    }
+
+    const review = await Review.create({
+      user: userId,
+      hotel: hotelId,
+      rating,
+      comment,
+    });
+
+    return NextResponse.json(
+      { message: "Review created", data: review },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("createReviewByHotelId error:", err);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
