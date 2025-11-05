@@ -122,3 +122,220 @@ export async function createHotel( req: Request | NextRequest ): Promise<Respons
     );
   }
 }
+
+export async function getAllHotelsByAdmin( req: Request | NextRequest ): Promise<Response> {
+  try {
+    const user = (await getUserFromRequest(req as Request)) as IUser | null;
+    if (!user) {
+      return NextResponse.json(
+        { message: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    if (user.role !== Role.ADMIN) {
+      return NextResponse.json(
+        { message: "You do not have permission to perform this action" },
+        { status: 403 }
+      );
+    }
+
+    const hotels = await Hotel.find().select("-__v");
+
+    if (!hotels || hotels.length === 0) {
+      return NextResponse.json(
+        { message: "No hotels found !!", data: [] },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(
+      { message: "Hotels fetched successfully !!", data: hotels },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { message: "Something went wrong!!" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function editHotel(id: string, req: Request): Promise<Response> {
+  try {
+    const user = (await getUserFromRequest(req as Request)) as IUser | null;
+    if (!user) {
+      return NextResponse.json(
+        { message: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    if (user.role !== Role.ADMIN) {
+      return NextResponse.json(
+        { message: "You do not have permission to perform this action" },
+        { status: 403 }
+      );
+    }
+
+    const oldData = await Hotel.findById(id);
+    if (!oldData) {
+      return NextResponse.json({ message: "Hotel not found" }, { status: 404 });
+    }
+
+    const formData = await (req as Request).formData();
+
+    const name = formData.get("name")?.toString() ?? null;
+    const city = formData.get("city")?.toString() ?? null;
+    const country = formData.get("country")?.toString() ?? null;
+    const address = formData.get("address")?.toString() ?? null;
+    const amenitiesRaw = formData.get("amenities")?.toString() ?? null;
+    const amenities = amenitiesRaw
+      ? amenitiesRaw
+          .split(",")
+          .map((a) => a.trim())
+          .filter(Boolean)
+      : null;
+
+    const files: File[] = [
+      ...formData.getAll("photos"),
+      ...formData.getAll("photo"),
+    ].filter(Boolean) as File[];
+
+    const updateData: Partial<{
+      name: string;
+      location: { city?: string; country?: string; address?: string };
+      amenities: string[];
+      photos: string[];
+    }> = {};
+
+    if (name) updateData.name = name;
+
+    const locationUpdates: {
+      city?: string;
+      country?: string;
+      address?: string;
+    } = {};
+    if (city) locationUpdates.city = city;
+    if (country) locationUpdates.country = country;
+    if (address) locationUpdates.address = address;
+    if (Object.keys(locationUpdates).length > 0) {
+      updateData.location = {
+        ...(oldData.location || oldData.location || {}),
+        ...locationUpdates,
+      };
+    }
+
+    if (amenities !== null) {
+      updateData.amenities = amenities;
+    }
+
+    if (files.length > 0) {
+      const savedFiles = await saveFiles(files);
+      const newPhotoPaths = savedFiles.map((f) => f.relativePath);
+      updateData.photos = newPhotoPaths;
+
+      if (Array.isArray(oldData.photos) && oldData.photos.length > 0) {
+        for (const photoPath of oldData.photos) {
+          try {
+            const normalized = photoPath.replace(/^\/+/, "");
+            const fullPath = path.join(process.cwd(), "public", normalized);
+            await fs.unlink(fullPath).catch((err) => {
+              if (err?.code && err.code !== "ENOENT") {
+                console.error(`Failed to delete old file ${fullPath}:`, err);
+              }
+            });
+          } catch (err) {
+            console.error("Error while deleting old photo:", err);
+          }
+        }
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json(
+        { message: "No update fields provided" },
+        { status: 400 }
+      );
+    }
+
+    const updatedHotel = await Hotel.findByIdAndUpdate(id, updateData, {
+      new: true,
+    }).select("-__v");
+
+    if (!updatedHotel) {
+      return NextResponse.json(
+        { message: "Failed to update hotel" },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        message: "Hotel updated successfully",
+        hotel: updatedHotel,
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error("Error editing hotel:", error);
+    return NextResponse.json(
+      { message: "Something went wrong" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function deleteHotel(id: string, req: Request) {
+  try {
+    const user = (await getUserFromRequest(req as Request)) as IUser | null;
+    if (!user) {
+      return NextResponse.json(
+        { message: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    if (user.role !== Role.ADMIN) {
+      return NextResponse.json(
+        { message: "You do not have permission to perform this action" },
+        { status: 403 }
+      );
+    }
+
+    const hotel = await Hotel.findById(id);
+    if (!hotel) {
+      return NextResponse.json({ message: "Hotel not found" }, { status: 404 });
+    }
+
+    if (Array.isArray(hotel.photos) && hotel.photos.length > 0) {
+      for (const photoPath of hotel.photos) {
+        try {
+          const normalized = photoPath.replace(/^\/+/, ""); 
+          const fullPath = path.join(process.cwd(), "public", normalized);
+          await fs.unlink(fullPath).catch((err) => {
+            if (err?.code !== "ENOENT") {
+              console.error(`Failed to delete file ${fullPath}:`, err);
+            }
+          });
+        } catch (err) {
+          console.error("Error deleting photo file:", err);
+        }
+      }
+    }
+
+    await Hotel.findByIdAndDelete(id);
+
+    return NextResponse.json(
+      { message: "Hotel deleted successfully" },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { message: "Something went wrong!!" },
+      { status: 500 }
+    );
+  }
+}
